@@ -20,7 +20,7 @@ export function Dialog({ onClose, label, wide, children }) {
     <div className="ui backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`dialog${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={label}>
         {children}
-        <button className="btn btn-ghost icon-btn close" onClick={onClose} aria-label="Закрыть"><Icon name="x" /></button>
+        <button className="btn btn-ghost icon-btn close" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
       </div>
     </div>
   );
@@ -40,12 +40,12 @@ export function NameDialog({ title: heading, action, initial, onSubmit, onClose 
     <Dialog onClose={onClose} label={heading}>
       <form onSubmit={submit}>
         <h2>{heading}</h2>
-        <label className="field" htmlFor="board-name" style={{ marginTop: 16 }}>Название</label>
-        <input id="board-name" className="input" autoFocus value={name} placeholder="Без названия"
+        <label className="field" htmlFor="board-name" style={{ marginTop: 16 }}>Name</label>
+        <input id="board-name" className="input" autoFocus value={name} placeholder="Untitled"
           onFocus={(e) => e.target.select()} onChange={(e) => { setName(e.target.value); setError(""); }} />
         {error && <div className="error">{error[0].toUpperCase() + error.slice(1)}</div>}
         <div className="buttons">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>Отмена</button>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={busy}>{action}</button>
         </div>
       </form>
@@ -65,11 +65,11 @@ export function InlineName({ file, onDone, onError, className = "" }) {
     if (!name.trim() || name.trim() === initial) return onDone(null);
     const r = await fetch(`/api/boards?file=${encodeURIComponent(file)}`, { method: "PATCH", body: JSON.stringify({ name: name.trim() }) });
     const out = await r.json().catch(() => ({}));
-    if (!r.ok) onError?.(out.error ? out.error[0].toUpperCase() + out.error.slice(1) : "Не получилось переименовать");
+    if (!r.ok) onError?.(out.error ? out.error[0].toUpperCase() + out.error.slice(1) : "Could not rename");
     onDone(r.ok ? out.file : null);
   };
   return (
-    <input className={`inline-name ${className}`} autoFocus value={name} aria-label="Название доски"
+    <input className={`inline-name ${className}`} autoFocus value={name} aria-label="Board name"
       onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} onBlur={save}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.target.blur();
@@ -91,7 +91,7 @@ export function ShareDialog({ file, onClose }) {
     setBusy(true);
     setCopied(false);
     setRenewing(false);
-    try { setLink(await api(file, method, body)); } catch (e) { alert(`Не получилось: ${e.message}`); }
+    try { setLink(await api(file, method, body)); } catch (e) { alert(`Failed: ${e.message}`); }
     setBusy(false);
   };
   const copy = async () => {
@@ -100,39 +100,39 @@ export function ShareDialog({ file, onClose }) {
   };
 
   return (
-    <Dialog onClose={onClose} label="Поделиться" wide>
-      <h2>Поделиться</h2>
+    <Dialog onClose={onClose} label="Share" wide>
+      <h2>Share</h2>
       <p style={{ marginBottom: 4 }}>«{file.replace(/\.excalidraw$/, "")}»</p>
       {link !== undefined && (
         <>
           <div className="share-row">
             <div>
-              <b>Открыть по ссылке</b>
-              <small>{link ? "Любой, у кого есть ссылка, откроет эту доску без пароля" : "Сейчас доску видите только вы"}</small>
+              <b>Share by link</b>
+              <small>{link ? "Anyone with the link can open this board without the password" : "Only you can see this board now"}</small>
             </div>
-            <button className="toggle" role="switch" aria-checked={!!link} aria-label="Открыть по ссылке" disabled={busy}
+            <button className="toggle" role="switch" aria-checked={!!link} aria-label="Share by link" disabled={busy}
               onClick={link ? run("DELETE") : run("POST", { mode: "view" })} />
           </div>
           {link && (
             <>
               <div className="link-box">
                 <span className="link-text" title={shareUrl(link.token)}>{shareUrl(link.token)}</span>
-                <button className="btn btn-ghost icon-btn" onClick={copy} title={copied ? "Скопировано" : "Копировать ссылку"} aria-label="Копировать ссылку">
+                <button className="btn btn-ghost icon-btn" onClick={copy} title={copied ? "Copied" : "Copy link"} aria-label="Copy link">
                   <Icon name={copied ? "check" : "copy"} size={17} />
                 </button>
               </div>
-              {copied && <div className="copied" role="status"><Icon name="check" size={15} />Ссылка скопирована</div>}
+              {copied && <div className="copied" role="status"><Icon name="check" size={15} />Link copied</div>}
               {renewing && (
                 <div className="renew">
-                  <span>Выпустить новую ссылку? Старая перестанет работать.</span>
-                  <button className="btn btn-ghost" onClick={() => setRenewing(false)}>Отмена</button>
-                  <button className="btn btn-danger" disabled={busy} onClick={run("POST", { renew: true })}>Выпустить</button>
+                  <span>Create a new link? The old one stops working.</span>
+                  <button className="btn btn-ghost" onClick={() => setRenewing(false)}>Cancel</button>
+                  <button className="btn btn-danger" disabled={busy} onClick={run("POST", { renew: true })}>Create</button>
                 </div>
               )}
               <div className="share-row mode-row" style={{ borderTop: 0, paddingTop: 0 }}>
-                <b>По ссылке можно</b>
-                <div className="seg" role="group" aria-label="Права по ссылке">
-                  {[["view", "eye", "Смотреть"], ["edit", "pencil", "Редактировать"]].map(([m, icon, label]) => (
+                <b>People with the link can</b>
+                <div className="seg" role="group" aria-label="Link access">
+                  {[["view", "eye", "View"], ["edit", "pencil", "Edit"]].map(([m, icon, label]) => (
                     <button key={m} aria-pressed={link.mode === m} disabled={busy} onClick={run("POST", { mode: m })}>
                       <Icon name={icon} size={15} />{label}
                     </button>
@@ -142,13 +142,13 @@ export function ShareDialog({ file, onClose }) {
               {!renewing && (
                 <div className="share-row renew-row">
                   <div>
-                    <b>Выпустить новую ссылку</b>
-                    <small>Старая перестанет работать сразу, даже в открытых вкладках</small>
+                    <b>Create a new link</b>
+                    <small>The old one stops working at once, even in open tabs</small>
                   </div>
-                  <button className="btn btn-secondary" onClick={() => setRenewing(true)} disabled={busy}><Icon name="renew" size={16} />Выпустить</button>
+                  <button className="btn btn-secondary" onClick={() => setRenewing(true)} disabled={busy}><Icon name="renew" size={16} />Create</button>
                 </div>
               )}
-              <div className="hint">Другие доски и их список по ссылке не видны.</div>
+              <div className="hint">The link does not show other boards or the board list.</div>
             </>
           )}
         </>

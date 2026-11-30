@@ -11,29 +11,26 @@ export const boardUrl = (file, page = "/") => `${page}?file=${encodeURIComponent
 export const title = (file) => file.replace(/\.excalidraw$/, "");
 export const thumbUrl = (b, dark) => `/api/thumb?file=${encodeURIComponent(b.file)}&v=${Math.round(b.thumb)}${dark ? "&theme=dark" : ""}`;
 
-const rtf = new Intl.RelativeTimeFormat("ru", { numeric: "auto", style: "short" });
+const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" });
 export function ago(ms) {
   const s = (Date.now() - ms) / 1000;
-  if (s < 60) return "только что";
+  if (s < 60) return "just now";
   if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
   if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
   if (s < 7 * 86400) return rtf.format(-Math.round(s / 86400), "day");
   const d = new Date(ms);
-  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  return d.toLocaleDateString("en-US", { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 }
-export const plural = (n, one, few, many) => {
-  const m10 = n % 10, m100 = n % 100;
-  return `${n} ${m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many}`;
-};
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 const SECTIONS = [
-  { id: "all", label: "Все доски", icon: "boards", test: () => true },
-  { id: "pinned", label: "Закреплённые", icon: "pin", hint: "закрепить можно в меню доски", test: (b) => b.pinned },
-  { id: "slides", label: "Со слайдами", icon: "slides", hint: "их можно показать или сохранить в PDF", test: (b) => b.slides > 0 },
-  { id: "shared", label: "По ссылке", icon: "link", hint: "открываются по секретной ссылке без пароля", test: (b, s) => !!s[b.file] },
+  { id: "all", label: "All boards", icon: "boards", test: () => true },
+  { id: "pinned", label: "Pinned", icon: "pin", hint: "pin a board from its menu", test: (b) => b.pinned },
+  { id: "slides", label: "With slides", icon: "slides", hint: "present them or save them as PDF", test: (b) => b.slides > 0 },
+  { id: "shared", label: "Shared", icon: "link", hint: "open by a secret link without the password", test: (b, s) => !!s[b.file] },
 ];
-const SORTS = [["updated", "Сначала недавние"], ["oldest", "Сначала давние"], ["name", "По названию"]];
-const THEMES = [["light", "sun", "Светлая"], ["dark", "moon", "Тёмная"], ["system", "monitor", "Как в системе"]];
+const SORTS = [["updated", "Recent first"], ["oldest", "Oldest first"], ["name", "By name"]];
+const THEMES = [["light", "sun", "Light"], ["dark", "moon", "Dark"], ["system", "monitor", "System"]];
 
 const api = async (url, method, body) => {
   const r = await fetch(url, { method, body: body && JSON.stringify(body) });
@@ -120,23 +117,23 @@ export function Home() {
         const scene = JSON.parse(await f.text());
         last = (await api("/api/boards", "POST", { name: f.name.replace(/\.(excalidraw|json)$/i, ""), scene })).file;
       } catch (e) {
-        flash(`${f.name}: ${e instanceof SyntaxError ? "это не файл Excalidraw" : e.message}`);
+        flash(`${f.name}: ${e instanceof SyntaxError ? "not an Excalidraw file" : e.message}`);
       }
     }
     if (files.length === 1 && last) location.href = boardUrl(last);
-    else { load(); if (last) flash(`Импортировано: ${files.length}`); }
+    else { load(); if (last) flash(`Imported: ${files.length}`); }
   };
 
   const act = async (type, b) => {
     try {
       if (type === "duplicate") {
-        await api("/api/boards", "POST", { name: `${title(b.file)} — копия`, from: b.file });
-        flash("Копия создана");
+        await api("/api/boards", "POST", { name: `${title(b.file)} copy`, from: b.file });
+        flash("Copy created");
       } else if (type === "pin") {
         await api(`/api/boards?file=${encodeURIComponent(b.file)}`, "PATCH", { pinned: !b.pinned });
-        flash(b.pinned ? "Доска откреплена" : "Доска закреплена наверху");
+        flash(b.pinned ? "Board unpinned" : "Board pinned to top");
       } else if (type === "png") {
-        flash("Готовлю PNG…");
+        flash("Preparing PNG…");
         await downloadPng(b.file);
         return;
       } else return setDialog({ type, board: b });
@@ -147,8 +144,8 @@ export function Home() {
   const search = (
     <label className="search">
       <Icon name="search" size={16} />
-      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск досок" aria-label="Поиск досок" />
-      {query ? <button className="clear" onClick={() => setQuery("")} aria-label="Очистить"><Icon name="x" size={14} /></button> : <kbd>Ctrl K</kbd>}
+      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search boards" aria-label="Search boards" />
+      {query ? <button className="clear" onClick={() => setQuery("")} aria-label="Clear"><Icon name="x" size={14} /></button> : <kbd>Ctrl K</kbd>}
     </label>
   );
   const nav = SECTIONS.map((s) => {
@@ -174,7 +171,7 @@ export function Home() {
         {search}
         {nav}
         <div className="side-bottom">
-          <div className="nav-title">Тема</div>
+          <div className="nav-title">Theme</div>
           <ThemeSwitch choice={themeChoice} />
         </div>
       </aside>
@@ -182,7 +179,7 @@ export function Home() {
       <header className="topbar">
         <a className="brand" href="/" aria-label="Excalidraw"><img src="/favicon.svg" alt="" /></a>
         {search}
-        <button className="btn btn-ghost icon-btn" onClick={() => setView(true)} aria-label="Порядок и тема" title="Порядок и тема">
+        <button className="btn btn-ghost icon-btn" onClick={() => setView(true)} aria-label="Sort and theme" title="Sort and theme">
           <Icon name="sliders" size={19} />
         </button>
       </header>
@@ -192,9 +189,9 @@ export function Home() {
         <div className="head">
           <div>
             <h1>{current.label}</h1>
-            <p>{shown ? plural(shown.length, "доска", "доски", "досок") : " "}{current.hint && ` · ${current.hint}`}</p>
+            <p>{shown ? plural(shown.length, "board", "boards") : " "}{current.hint && ` · ${current.hint}`}</p>
           </div>
-          <select className="sort" value={sort} onChange={(e) => changeSort(e.target.value)} aria-label="Порядок досок">
+          <select className="sort" value={sort} onChange={(e) => changeSort(e.target.value)} aria-label="Board order">
             {SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </div>
@@ -202,11 +199,11 @@ export function Home() {
         <div className="actions" hidden={!!query.trim()}>
           <button className="action" onClick={() => setDialog({ type: "create" })}>
             <span className="badge"><Icon name="plus" size={20} /></span>
-            <span><b>Новая доска</b><small>Пустой холст</small></span>
+            <span><b>New board</b><small>Empty canvas</small></span>
           </button>
-          <button className="action" onClick={() => importRef.current.click()} title="Файл можно и просто перетащить на страницу">
+          <button className="action" onClick={() => importRef.current.click()} title="You can also drop a file on the page">
             <span className="badge"><Icon name="import" size={19} /></span>
-            <span><b>Импорт</b><small>Файлы .excalidraw</small></span>
+            <span><b>Import</b><small>.excalidraw files</small></span>
           </button>
           <input ref={importRef} type="file" accept=".excalidraw,.json,application/json" multiple hidden
             onChange={(e) => { importFiles([...e.target.files]); e.target.value = ""; }} />
@@ -214,16 +211,16 @@ export function Home() {
 
         {shown && !shown.length ? (
           <div className="empty">
-            <b>{query ? "Ничего не нашлось" : "Здесь пока пусто"}</b>
-            {query ? `Нет досок, в названии которых есть «${query.trim()}».`
-              : section === "shared" ? "Открыть доску по ссылке можно в её меню: «Поделиться…»."
-              : section === "pinned" ? "Закрепите доску в её меню, и она будет всегда наверху." : "Создайте первую доску."}
+            <b>{query ? "Nothing found" : "Nothing here yet"}</b>
+            {query ? `No boards with “${query.trim()}” in the name.`
+              : section === "shared" ? "To share a board by link, use “Share…” in its menu."
+              : section === "pinned" ? "Pin a board from its menu to keep it at the top." : "Create your first board."}
             {query && (
               <div className="empty-actions">
                 <button className="btn btn-primary" onClick={() => setDialog({ type: "create", name: query.trim() })}>
-                  <Icon name="plus" size={16} />Создать доску «{query.trim().length > 30 ? query.trim().slice(0, 29) + "…" : query.trim()}»
+                  <Icon name="plus" size={16} />Create board “{query.trim().length > 30 ? query.trim().slice(0, 29) + "…" : query.trim()}”
                 </button>
-                <button className="btn btn-ghost" onClick={() => setQuery("")}>Сбросить поиск</button>
+                <button className="btn btn-ghost" onClick={() => setQuery("")}>Clear search</button>
               </div>
             )}
           </div>
@@ -245,24 +242,24 @@ export function Home() {
         <div className="sheet">
           <div className="sheet-backdrop" onPointerDown={() => setView(false)} />
           <div className="menu" role="menu">
-            <span className="sheet-title"><i />Порядок</span>
+            <span className="sheet-title"><i />Sort</span>
             {SORTS.map(([id, label]) => (
               <button key={id} role="menuitemradio" aria-checked={sort === id} onClick={() => { changeSort(id); setView(false); }}>
                 {label}{sort === id && <Icon name="check" size={17} className="tick" />}
               </button>
             ))}
             <hr />
-            <div className="sheet-row">Тема <ThemeSwitch choice={themeChoice} /></div>
+            <div className="sheet-row">Theme <ThemeSwitch choice={themeChoice} /></div>
           </div>
         </div>
       )}
-      {dialog?.type === "create" && <NameDialog title="Новая доска" action="Создать" initial={dialog.name || ""}
+      {dialog?.type === "create" && <NameDialog title="New board" action="Create" initial={dialog.name || ""}
         onClose={() => setDialog(null)}
         onSubmit={async (name) => { location.href = boardUrl((await api("/api/boards", "POST", { name })).file); }} />}
       {dialog?.type === "delete" && <DeleteDialog board={dialog.board} onClose={() => setDialog(null)}
-        onDone={() => { setDialog(null); load(); flash("Доска удалена"); }} />}
+        onDone={() => { setDialog(null); load(); flash("Board deleted"); }} />}
       {dialog?.type === "share" && <ShareDialog file={dialog.board.file} onClose={() => { setDialog(null); load(); }} />}
-      {dragging && <div className="drop-hint"><div><Icon name="import" size={28} />Отпустите файл .excalidraw, чтобы импортировать</div></div>}
+      {dragging && <div className="drop-hint"><div><Icon name="import" size={28} />Drop the .excalidraw file to import it</div></div>}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
@@ -270,9 +267,9 @@ export function Home() {
 
 export function ThemeSwitch({ choice }) {
   return (
-    <div className="theme-switch" role="group" aria-label="Тема">
+    <div className="theme-switch" role="group" aria-label="Theme">
       {THEMES.map(([id, icon, label]) => (
-        <button key={id} aria-pressed={choice === id} onClick={() => setChoice(id)} title={`Тема: ${label.toLowerCase()}`} aria-label={`Тема: ${label.toLowerCase()}`}>
+        <button key={id} aria-pressed={choice === id} onClick={() => setChoice(id)} title={`Theme: ${label.toLowerCase()}`} aria-label={`Theme: ${label.toLowerCase()}`}>
           <Icon name={icon} size={16} />
         </button>
       ))}
@@ -313,11 +310,11 @@ function Card({ board: b, share, dark, onAction, onRenamed, onError }) {
             ? <img src={thumbUrl(b, dark)} alt="" loading="lazy" />
             : b.elements && b.thumb !== -1
               ? <div className="placeholder loading" />
-              : <div className="placeholder"><div><Icon name="empty" size={26} />{b.elements ? "Нет превью" : "Пустая доска"}</div></div>}
+              : <div className="placeholder"><div><Icon name="empty" size={26} />{b.elements ? "No preview" : "Empty board"}</div></div>}
           <span className="chips">
-            {b.slides > 0 && <span className="chip slides-chip"><Icon name="slides" size={13} />{plural(b.slides, "слайд", "слайда", "слайдов")}</span>}
-            {share && <span className="chip share-chip" title={share.mode === "edit" ? "Открыта по ссылке, по ней можно править" : "Открыта по ссылке, по ней можно смотреть"}>
-              <Icon name="link" size={13} />{share.mode === "edit" ? "По ссылке · правка" : "По ссылке · просмотр"}</span>}
+            {b.slides > 0 && <span className="chip slides-chip"><Icon name="slides" size={13} />{plural(b.slides, "slide", "slides")}</span>}
+            {share && <span className="chip share-chip" title={share.mode === "edit" ? "Shared by link: anyone with the link can edit" : "Shared by link: anyone with the link can view"}>
+              <Icon name="link" size={13} />{share.mode === "edit" ? "Shared · edit" : "Shared · view"}</span>}
           </span>
         </div>
       </a>
@@ -325,25 +322,25 @@ function Card({ board: b, share, dark, onAction, onRenamed, onError }) {
         <div className="card-text">
           {renaming
             ? <InlineName file={b.file} onDone={(file) => { setRenaming(false); if (file) onRenamed(); }} onError={onError} />
-            : <div className="card-name" onDoubleClick={() => setRenaming(true)}>{b.pinned && <Icon name="pin" size={14} className="pinned" aria-label="Закреплена" />}{name}</div>}
-          <div className="card-meta" title={`Изменена ${new Date(b.updated).toLocaleString("ru-RU")}`}>{ago(b.updated)}</div>
+            : <div className="card-name" onDoubleClick={() => setRenaming(true)}>{b.pinned && <Icon name="pin" size={14} className="pinned" aria-label="Pinned" />}{name}</div>}
+          <div className="card-meta" title={`Changed ${new Date(b.updated).toLocaleString("en-US")}`}>{ago(b.updated)}</div>
         </div>
-        <button className="more" aria-label={`Действия с доской ${name}`} aria-haspopup="menu" aria-expanded={!!menu} onClick={toggle}>
+        <button className="more" aria-label={`Actions for board ${name}`} aria-haspopup="menu" aria-expanded={!!menu} onClick={toggle}>
           <Icon name="more" size={20} strokeWidth="3" />
         </button>
         {menu && <div className="sheet-backdrop" />}
         {menu && (
           <div className={`menu ${menu}`} role="menu" ref={menuRef}>
             <span className="sheet-title"><i />{name}</span>
-            {item("pencil", "Переименовать", () => setRenaming(true))}
-            {item("link", "Поделиться…", () => onAction("share"))}
-            {item("pin", b.pinned ? "Открепить" : "Закрепить наверху", () => onAction("pin"))}
-            {b.slides > 0 && item("play", "Показать слайды", () => open(boardUrl(b.file, "/present")))}
-            {item("image", "Скачать PNG", () => onAction("png"))}
-            {b.slides > 0 && item("pdf", "Скачать слайды в PDF", () => open(`/api/pdf?file=${encodeURIComponent(b.file)}`))}
-            {item("copy", "Создать копию", () => onAction("duplicate"))}
+            {item("pencil", "Rename", () => setRenaming(true))}
+            {item("link", "Share…", () => onAction("share"))}
+            {item("pin", b.pinned ? "Unpin" : "Pin to top", () => onAction("pin"))}
+            {b.slides > 0 && item("play", "Present slides", () => open(boardUrl(b.file, "/present")))}
+            {item("image", "Download PNG", () => onAction("png"))}
+            {b.slides > 0 && item("pdf", "Download slides as PDF", () => open(`/api/pdf?file=${encodeURIComponent(b.file)}`))}
+            {item("copy", "Duplicate", () => onAction("duplicate"))}
             <hr />
-            {item("trash", "Удалить…", () => onAction("delete"), "danger")}
+            {item("trash", "Delete…", () => onAction("delete"), "danger")}
           </div>
         )}
       </div>
@@ -359,12 +356,12 @@ export function DeleteDialog({ board, onClose, onDone }) {
     onDone();
   };
   return (
-    <Dialog onClose={onClose} label="Удалить доску">
-      <h2>Удалить «{title(board.file)}»?</h2>
-      <p>Доска пропадёт из списка, ссылка на неё перестанет работать. Файл останется на сервере в папке удалённых, вернуть его можно вручную.</p>
+    <Dialog onClose={onClose} label="Delete board">
+      <h2>Delete “{title(board.file)}”?</h2>
+      <p>The board leaves the list and its link stops working. The file stays on the server in the deleted folder, so you can restore it by hand.</p>
       <div className="buttons">
-        <button className="btn btn-secondary" onClick={onClose} autoFocus>Отмена</button>
-        <button className="btn btn-danger" disabled={busy} onClick={remove}>Удалить</button>
+        <button className="btn btn-secondary" onClick={onClose} autoFocus>Cancel</button>
+        <button className="btn btn-danger" disabled={busy} onClick={remove}>Delete</button>
       </div>
     </Dialog>
   );

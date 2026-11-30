@@ -129,7 +129,7 @@ class Scene {
     const out = [];
     for (const patch of update) {
       const cur = this.elements.get(patch.id);
-      if (!cur) throw new Error(`нет элемента ${patch.id}`);
+      if (!cur) throw new Error(`no element ${patch.id}`);
       const next = bump({ ...cur, ...patch });
       if (cur.type === "text" && "text" in patch) {
         if (!("originalText" in patch)) next.originalText = patch.text;
@@ -211,7 +211,7 @@ const readBody = (req, limit = Infinity, raw = false) => new Promise((resolve, r
   let size = 0;
   req.on("data", (c) => {
     size += c.length;
-    if (size > limit) return reject(Object.assign(new Error("слишком большой запрос"), { status: 413 }));
+    if (size > limit) return reject(Object.assign(new Error("request too large"), { status: 413 }));
     chunks.push(c);
   });
   req.on("end", () => resolve(raw ? Buffer.concat(chunks) : Buffer.concat(chunks).toString("utf8")));
@@ -312,7 +312,7 @@ async function handle(req, res) {
   if (pageToken) {
     if (!liveShare(pageToken)) {
       return send(req, res, 404, { "Content-Type": "text/html; charset=utf-8" },
-        Buffer.from('<!doctype html><meta charset="utf-8"><title>Excalidraw</title><p style="font:16px system-ui;padding:40px;color:#555">Ссылка не действует: доступ к доске закрыли.</p>'));
+        Buffer.from('<!doctype html><meta charset="utf-8"><title>Excalidraw</title><p style="font:16px system-ui;padding:40px;color:#555">This link no longer works: access to the board was closed.</p>'));
     }
     return sendDist(req, res, path.join(distDir, "index.html"), { "X-Robots-Tag": "noindex" });
   }
@@ -321,18 +321,18 @@ async function handle(req, res) {
   let f, share = null;
   if (u.searchParams.has("share")) {
     share = liveShare(u.searchParams.get("share"));
-    if (!share) return json(res, 403, { error: "ссылка не действует" });
-    if (!shareAllows(u, req, share)) return json(res, 403, { error: "по ссылке это недоступно" });
+    if (!share) return json(res, 403, { error: "link no longer works" });
+    if (!shareAllows(u, req, share)) return json(res, 403, { error: "not allowed by link" });
     f = path.join(dataDir, share.file);
   } else if (u.pathname === "/api/login" && req.method === "POST") {
-    if ((await readBody(req, 4096)) !== password) return json(res, 401, { error: "неверный пароль" });
+    if ((await readBody(req, 4096)) !== password) return json(res, 401, { error: "wrong password" });
     res.writeHead(204, { "Set-Cookie": `${session}; Path=/; Max-Age=${30 * 86400}; HttpOnly; Secure; SameSite=Lax` });
     return res.end();
   } else if (!authorized(req)) {
     // Без пароля отдаём только сборку (её видит и страница по ссылке): в ней нет данных.
     const p = /^\/(assets|fonts)\//.test(u.pathname) && distFile(u.pathname);
     if (p) return sendDist(req, res, p);
-    if (u.pathname.startsWith("/api/")) return json(res, 401, { error: "нужен пароль" });
+    if (u.pathname.startsWith("/api/")) return json(res, 401, { error: "password required" });
     // Страница — форма входа по тому же адресу: после входа она перезагружается в нужную страницу.
     return sendDist(req, res, path.join(distDir, "login.html"), { "X-Robots-Tag": "noindex" });
   } else f = fileParam(u);
@@ -345,10 +345,10 @@ async function handle(req, res) {
       return json(res, 200, Object.fromEntries([...shares].map(([token, s]) => [s.file, { token, ...s }])));
     }
     const file = path.basename(f);
-    if (!isScene(f) || !fs.existsSync(f)) return json(res, 404, { error: "нет такой доски" });
+    if (!isScene(f) || !fs.existsSync(f)) return json(res, 404, { error: "no such board" });
     const out = (entry) => json(res, 200, entry ? { token: entry[0], ...entry[1] } : null);
     if (req.method === "GET") return out(shareOf(file));
-    if (req.method !== "POST" && req.method !== "DELETE") return json(res, 405, { error: "GET, POST или DELETE" });
+    if (req.method !== "POST" && req.method !== "DELETE") return json(res, 405, { error: "GET, POST or DELETE" });
     const body = req.method === "POST" ? JSON.parse(await readBody(req)) : {};
     // Дальше без await: два одновременных запроса не создадут доске две ссылки.
     const cur = shareOf(file);
@@ -372,26 +372,26 @@ async function handle(req, res) {
       // {name} — пустая; {name, scene} — импорт файла; {name, from} — копия доски from.
       const body = JSON.parse(await readBody(req));
       // Без имени — «Без названия <дата>», как у Excalidraw+.
-      const base = boardName(body.name) || (body.from || body.scene ? "" : `Без названия ${new Date().toISOString().slice(0, 10)}`);
-      if (!base) return json(res, 400, { error: "нужно имя" });
+      const base = boardName(body.name) || (body.from || body.scene ? "" : `Untitled ${new Date().toISOString().slice(0, 10)}`);
+      if (!base) return json(res, 400, { error: "name required" });
       let doc = { type: "excalidraw", version: 2, source: "excalidraw-self-hosted", elements: [], appState: { viewBackgroundColor: "#ffffff" }, files: {} };
       if (body.from) {
         const src = path.join(dataDir, path.basename(body.from));
-        if (!isScene(src) || !fs.existsSync(src)) return json(res, 404, { error: "нет такой доски" });
+        if (!isScene(src) || !fs.existsSync(src)) return json(res, 404, { error: "no such board" });
         doc = scenes.has(src) ? scenes.get(src).toJSON() : JSON.parse(fs.readFileSync(src, "utf8"));
       } else if (body.scene) {
-        if (!Array.isArray(body.scene.elements)) return json(res, 400, { error: "это не файл Excalidraw" });
+        if (!Array.isArray(body.scene.elements)) return json(res, 400, { error: "not an Excalidraw file" });
         doc = { ...doc, ...body.scene, files: body.scene.files || {} };
       }
       // Импорт и копия берут свободное имя («Имя (2)»), новая пустая доска с занятым именем — ошибка.
       let file = base + ".excalidraw";
       if (body.from || body.scene || !body.name) for (let n = 2; fs.existsSync(path.join(dataDir, file)); n++) file = `${base} (${n}).excalidraw`;
-      else if (fs.existsSync(path.join(dataDir, file))) return json(res, 409, { error: "доска с таким именем уже есть", file });
+      else if (fs.existsSync(path.join(dataDir, file))) return json(res, 409, { error: "a board with this name already exists", file });
       fs.writeFileSync(path.join(dataDir, file), JSON.stringify(doc));
       return json(res, 201, { file });
     }
     if (req.method === "PATCH" || req.method === "DELETE") {
-      if (!isScene(f) || !fs.existsSync(f)) return json(res, 404, { error: "нет такой доски" });
+      if (!isScene(f) || !fs.existsSync(f)) return json(res, 404, { error: "no such board" });
       const file = path.basename(f);
       let to;
       if (req.method === "PATCH") {
@@ -404,10 +404,10 @@ async function handle(req, res) {
         }
         // {name} — переименование: файл доски, её превью и колоды (<имя>.deck.json, <имя>.<колода>.deck.json).
         const base = boardName(body.name);
-        if (!base) return json(res, 400, { error: "нужно имя" });
+        if (!base) return json(res, 400, { error: "name required" });
         to = path.join(dataDir, base + ".excalidraw");
         if (to === f) return json(res, 200, { file });
-        if (fs.existsSync(to)) return json(res, 409, { error: "доска с таким именем уже есть" });
+        if (fs.existsSync(to)) return json(res, 409, { error: "a board with this name already exists" });
       } else {
         // Удаление: доска уходит в data/backups/deleted, оттуда её можно вернуть.
         fs.mkdirSync(path.join(dataDir, "backups", "deleted"), { recursive: true });
@@ -453,23 +453,23 @@ async function handle(req, res) {
 
   // Превью доски для списка: PNG рисует браузер (тем же Excalidraw) и присылает сюда.
   if (u.pathname === "/api/thumb") {
-    if (!isScene(f) || !fs.existsSync(f)) return json(res, 404, { error: "нет такой доски" });
+    if (!isScene(f) || !fs.existsSync(f)) return json(res, 404, { error: "no such board" });
     const p = thumbPath(path.basename(f), u.searchParams.get("theme") === "dark");
     if (req.method === "POST") {
       const body = Buffer.from(await readBody(req, 4 * 2 ** 20, true));
-      if (body.subarray(1, 4).toString() !== "PNG") return json(res, 400, { error: "нужен PNG" });
+      if (body.subarray(1, 4).toString() !== "PNG") return json(res, 400, { error: "PNG required" });
       fs.mkdirSync(path.dirname(p), { recursive: true });
       fs.writeFileSync(p + ".tmp", body);
       fs.renameSync(p + ".tmp", p);
       return json(res, 200, { thumb: fs.statSync(p).mtimeMs });
     }
-    if (!fs.existsSync(p)) return json(res, 404, { error: "превью ещё нет" });
+    if (!fs.existsSync(p)) return json(res, 404, { error: "no preview yet" });
     return sendFile(req, res, p, { "Content-Type": "image/png", "Cache-Control": "private, max-age=31536000, immutable" });
   }
 
   if (u.pathname === "/api/scene") {
-    if (!isScene(f) && !f.endsWith(".deck.json")) return json(res, 404, { error: "нет такой доски" });
-    if (!fs.existsSync(f)) return json(res, 404, { error: "нет файла" });
+    if (!isScene(f) && !f.endsWith(".deck.json")) return json(res, 404, { error: "no such board" });
+    if (!fs.existsSync(f)) return json(res, 404, { error: "no file" });
     if (!isScene(f)) {
       // Колоды (*.deck.json) — обычные файлы.
       return send(req, res, 200, { "Content-Type": "application/json; charset=utf-8" }, fs.readFileSync(f));
@@ -486,8 +486,8 @@ async function handle(req, res) {
     // POST/PUT: элементы (целая сцена или только изменённые) — сливаем по версиям.
     const body = JSON.parse(await readBody(req, share ? 50 * 2 ** 20 : Infinity));
     // Пока тело шло, ссылку могли отозвать или лишить права правки.
-    if (share && liveShare(u.searchParams.get("share"))?.mode !== "edit") return json(res, 403, { error: "ссылка не действует" });
-    if (share && !validGuestBody(body)) return json(res, 400, { error: "неверные элементы" });
+    if (share && liveShare(u.searchParams.get("share"))?.mode !== "edit") return json(res, 403, { error: "link no longer works" });
+    if (share && !validGuestBody(body)) return json(res, 400, { error: "invalid elements" });
     const changed = scene.merge(body.elements, body.files);
     if (changed.elements.length || Object.keys(changed.files).length) scene.broadcast({ type: "elements", ...changed }, client);
     return json(res, 200, { merged: changed.elements.length });
@@ -497,7 +497,7 @@ async function handle(req, res) {
     // Картинка доски. Excalidraw не меняет файл под тем же id, поэтому кэш на год.
     const data = isScene(f) && fs.existsSync(f) && sceneFor(f).files[u.searchParams.get("id")];
     const m = data && /^data:([^;]+);base64,(.*)$/s.exec(data.dataURL);
-    if (!m) return json(res, 404, { error: "нет файла" });
+    if (!m) return json(res, 404, { error: "no file" });
     // Картинку мог загрузить гость по ссылке: как страница она не исполняется (sandbox, nosniff).
     return send(req, res, 200, {
       "Content-Type": m[1], "Cache-Control": "private, max-age=31536000, immutable",

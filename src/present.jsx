@@ -119,7 +119,7 @@ export function Presenter({ file }) {
     return () => removeEventListener("mousemove", move);
   }, []);
 
-  if (!scene || deck === undefined) return <div style={css.loading}>Готовлю слайды…</div>;
+  if (!scene || deck === undefined) return <div style={css.loading}>Preparing slides…</div>;
 
   const pick = (s) => {
     const i = main.findIndex((m) => m.id === s.id);
@@ -138,10 +138,10 @@ export function Presenter({ file }) {
       {current?.src && <img src={current.src} style={css.slide} onClick={() => !grid && setPos((p) => Math.min(main.length - 1, p + 1))} />}
       {grid && (
         <div style={css.grid}>
-          <div style={css.hint}>← → листать · G сетка · Esc назад · F полный экран</div>
-          <h2 style={css.h2}>Презентация · {main.length}</h2>
+          <div style={css.hint}>← → navigate · G grid · Esc back · F full screen</div>
+          <h2 style={css.h2}>Presentation · {main.length}</h2>
           <div style={css.row}>{main.map((s, i) => thumb(s, `${i + 1}. ${s.name || ""}`))}</div>
-          {spare.length > 0 && <h2 style={css.h2}>Запас · {spare.length}</h2>}
+          {spare.length > 0 && <h2 style={css.h2}>Spare · {spare.length}</h2>}
           <div style={css.row}>{spare.map((s) => thumb(s, s.name || ""))}</div>
         </div>
       )}

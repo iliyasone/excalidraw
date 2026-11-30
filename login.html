@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Вход — Excalidraw</title>
+<title>Sign in · Excalidraw</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <script>
 // Тема до первой отрисовки (подробности — src/theme.js).
@@ -29,10 +29,10 @@ html, body { margin: 0; min-height: 100%; background: var(--bg-side); color-sche
 <main class="ui login">
   <form class="dialog" id="form">
     <div class="brand"><img src="/favicon.svg" alt="" /><span>Excalidraw</span></div>
-    <label class="field" for="password">Пароль</label>
+    <label class="field" for="password">Password</label>
     <input class="input" id="password" name="password" type="password" autocomplete="current-password" required autofocus />
-    <div class="error" id="error" hidden>Неверный пароль</div>
-    <button class="btn btn-primary" type="submit">Войти</button>
+    <div class="error" id="error" hidden>Wrong password</div>
+    <button class="btn btn-primary" type="submit">Sign in</button>
   </form>
 </main>
 <script>
@@ -41,7 +41,7 @@ form.onsubmit = async (e) => {
   error.hidden = true;
   const r = await fetch("/api/login", { method: "POST", body: password.value }).catch(() => null);
   if (r && r.ok) return location.reload();
-  error.textContent = r ? "Неверный пароль" : "Нет связи с сервером";
+  error.textContent = r ? "Wrong password" : "Cannot reach the server";
   error.hidden = false;
   password.select();
 };
