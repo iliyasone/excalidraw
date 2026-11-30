@@ -10,7 +10,7 @@ const out = outArg || path.join("/tmp", `slide-${slide}.png`);
 const scene = JSON.parse(fs.readFileSync(path.join("data", path.basename(file)), "utf8"));
 const frames = orderedFrames(scene.elements);
 const frame = /^\d+$/.test(slide) ? frames[Number(slide) - 1] : frames.find((f) => f.name === slide);
-if (!frame) throw new Error(`нет слайда ${slide}; всего ${frames.length}`);
+if (!frame) throw new Error(`no slide ${slide}; total ${frames.length}`);
 const { browser, page } = await openScene(file);
 
 const dataUrl = await page.evaluate(async (id) => {

@@ -12,7 +12,7 @@ window.exportToSvg = exportToSvg; // для scripts/pdf.mjs и scripts/shot.mjs
 
 const client = Math.random().toString(36).slice(2); // id вкладки: сервер не шлёт ей её же записи
 
-const gone = <p style={{ font: "16px system-ui", padding: 40, color: "#888" }}>Ссылка не действует: доступ к доске закрыли.</p>;
+const gone = <p style={{ font: "16px system-ui", padding: 40, color: "#888" }}>This link no longer works: access to the board was closed.</p>;
 
 // Доска по ссылке /s/<токен>: имя доски и права (просмотр или правка) знает только сервер.
 export function Shared() {
@@ -45,7 +45,7 @@ export function Editor({ file, mode = "edit" }) {
     if (r.ok) setPinned(!pinned);
   };
   const duplicate = async () => {
-    const r = await fetch("/api/boards", { method: "POST", body: JSON.stringify({ name: `${title(file)} — копия`, from: file }) });
+    const r = await fetch("/api/boards", { method: "POST", body: JSON.stringify({ name: `${title(file)} copy`, from: file }) });
     if (r.ok) open(boardUrl((await r.json()).file));
   };
   const [themeChoice, theme] = useTheme();
@@ -137,13 +137,13 @@ export function Editor({ file, mode = "edit" }) {
       viewModeEnabled={mode === "view" || undefined}
       renderTopRightUI={(isMobile) => share ? null : (
         <span className="ui top-right">
-          <Sidebar.Trigger name="boards" icon={<Icon name="panel" size={16} />} title="Список досок сбоку" />
-          <button className={`btn btn-primary share-btn${isMobile ? " icon-btn" : ""}`} onClick={() => setSharing(true)} title="Поделиться доской по ссылке" aria-label="Поделиться">
-            <Icon name="link" size={17} />{!isMobile && "Поделиться"}
+          <Sidebar.Trigger name="boards" icon={<Icon name="panel" size={16} />} title="Boards sidebar" />
+          <button className={`btn btn-primary share-btn${isMobile ? " icon-btn" : ""}`} onClick={() => setSharing(true)} title="Share the board by link" aria-label="Share">
+            <Icon name="link" size={17} />{!isMobile && "Share"}
           </button>
         </span>
       )}
-      langCode="ru-RU"
+      langCode="en"
       name={file.replace(/\.excalidraw$/, "")}
       theme={theme}
       UIOptions={{ canvasActions: { toggleTheme: true } }}
@@ -153,44 +153,44 @@ export function Editor({ file, mode = "edit" }) {
         <MainMenu>
           <MainMenu.DefaultItems.SaveAsImage />
           <MainMenu.Separator />
-          <MainMenu.ItemCustom><div className="ui menu-theme">Тема<ThemeSwitch choice={themeChoice} /></div></MainMenu.ItemCustom>
+          <MainMenu.ItemCustom><div className="ui menu-theme">Theme<ThemeSwitch choice={themeChoice} /></div></MainMenu.ItemCustom>
         </MainMenu>
       ) : (
         <MainMenu>
-          <MainMenu.Item icon={<Icon name="boards" size={16} />} onSelect={() => (location.href = "/")}>Все доски</MainMenu.Item>
-          <MainMenu.Item icon={<Icon name="pencil" size={16} />} onSelect={() => setRenaming(true)}>Переименовать</MainMenu.Item>
-          <MainMenu.Item icon={<Icon name="link" size={16} />} onSelect={() => setSharing(true)}>Поделиться…</MainMenu.Item>
-          <MainMenu.Item icon={<Icon name="pin" size={16} />} onSelect={pin}>{pinned ? "Открепить" : "Закрепить наверху"}</MainMenu.Item>
+          <MainMenu.Item icon={<Icon name="boards" size={16} />} onSelect={() => (location.href = "/")}>All boards</MainMenu.Item>
+          <MainMenu.Item icon={<Icon name="pencil" size={16} />} onSelect={() => setRenaming(true)}>Rename</MainMenu.Item>
+          <MainMenu.Item icon={<Icon name="link" size={16} />} onSelect={() => setSharing(true)}>Share…</MainMenu.Item>
+          <MainMenu.Item icon={<Icon name="pin" size={16} />} onSelect={pin}>{pinned ? "Unpin" : "Pin to top"}</MainMenu.Item>
           {slides > 0 && (
             <MainMenu.Item icon={<Icon name="play" size={16} />} onSelect={() => open(`/present?file=${encodeURIComponent(file)}`)}>
-              Показать слайды
+              Present slides
             </MainMenu.Item>
           )}
           <MainMenu.DefaultItems.SaveAsImage />
           {slides > 0 && (
             <MainMenu.Item icon={<Icon name="pdf" size={16} />} onSelect={() => open(`/api/pdf?file=${encodeURIComponent(file)}`)}>
-              Скачать слайды в PDF
+              Download slides as PDF
             </MainMenu.Item>
           )}
-          <MainMenu.Item icon={<Icon name="copy" size={16} />} onSelect={duplicate}>Создать копию</MainMenu.Item>
+          <MainMenu.Item icon={<Icon name="copy" size={16} />} onSelect={duplicate}>Duplicate</MainMenu.Item>
           <MainMenu.Separator />
-          <MainMenu.Item icon={<Icon name="trash" size={16} />} onSelect={() => setDeleting(true)} className="danger-item">Удалить…</MainMenu.Item>
+          <MainMenu.Item icon={<Icon name="trash" size={16} />} onSelect={() => setDeleting(true)} className="danger-item">Delete…</MainMenu.Item>
           <MainMenu.Separator />
           <MainMenu.DefaultItems.Help />
           <MainMenu.Separator />
-          <MainMenu.ItemCustom><div className="ui menu-theme">Тема<ThemeSwitch choice={themeChoice} /></div></MainMenu.ItemCustom>
+          <MainMenu.ItemCustom><div className="ui menu-theme">Theme<ThemeSwitch choice={themeChoice} /></div></MainMenu.ItemCustom>
           <MainMenu.DefaultItems.ChangeCanvasBackground />
         </MainMenu>
       )}
       {!share && <BoardsSidebar file={file} dark={theme === "dark"} />}
     </Excalidraw>
     <div className="ui editor-bar">
-      {!share && <a className="btn btn-ghost" href="/" title="На страницу всех досок"><Icon name="back" size={16} />Все доски</a>}
+      {!share && <a className="btn btn-ghost" href="/" title="Go to all boards"><Icon name="back" size={16} />All boards</a>}
       {!share && <span className="divider" />}
       {share ? <span className="name">{file.replace(/\.excalidraw$/, "")}</span> : (
         renaming
           ? <InlineName file={file} className="name" onDone={(f) => (f ? location.replace(boardUrl(f)) : setRenaming(false))} onError={alert} />
-          : <button className="btn btn-ghost name" onClick={() => setRenaming(true)} title="Переименовать">
+          : <button className="btn btn-ghost name" onClick={() => setRenaming(true)} title="Rename">
               <span>{file.replace(/\.excalidraw$/, "")}</span><Icon name="pencil" size={14} className="edit-icon" />
             </button>
       )}
@@ -211,23 +211,23 @@ function BoardsSidebar({ file, dark }) {
   return (
     <Sidebar name="boards" docked={docked} onDock={setDocked}
       onStateChange={(s) => s?.name === "boards" && fetch("/api/boards").then((r) => r.json()).then(setBoards)}>
-      <Sidebar.Header><span className="ui boards-title">Доски</span></Sidebar.Header>
+      <Sidebar.Header><span className="ui boards-title">Boards</span></Sidebar.Header>
       <div className="ui boards-list">
         <label className="search">
           <Icon name="search" size={16} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск досок" aria-label="Поиск досок" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search boards" aria-label="Search boards" />
         </label>
-        <a className="boards-item new" href="/?new=1"><span className="mini"><Icon name="plus" size={18} /></span><span className="text"><b>Новая доска</b></span></a>
+        <a className="boards-item new" href="/?new=1"><span className="mini"><Icon name="plus" size={18} /></span><span className="text"><b>New board</b></span></a>
         {[...list.filter((b) => b.pinned), ...list.filter((b) => !b.pinned)].map((b) => (
           <a key={b.file} href={boardUrl(b.file)} aria-current={b.file === file} className="boards-item">
             <span className="mini">{b.thumb > 0 && <img src={thumbUrl(b, dark)} alt="" loading="lazy" />}</span>
             <span className="text">
               <b>{b.pinned && <Icon name="pin" size={13} className="pinned" />}{title(b.file)}</b>
-              <small>{ago(b.updated)}{b.slides > 0 && ` · ${plural(b.slides, "слайд", "слайда", "слайдов")}`}</small>
+              <small>{ago(b.updated)}{b.slides > 0 && ` · ${plural(b.slides, "slide", "slides")}`}</small>
             </span>
           </a>
         ))}
-        {boards && !list.length && <p className="boards-empty">Ничего не нашлось</p>}
+        {boards && !list.length && <p className="boards-empty">Nothing found</p>}
       </div>
     </Sidebar>
   );
