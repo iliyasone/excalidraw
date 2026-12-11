@@ -79,7 +79,7 @@ export function InlineName({ file, onDone, onError, className = "" }) {
   );
 }
 
-export function ShareDialog({ file, onClose }) {
+export function ShareDialog({ file, onClose, username, onUsernameChange, onUsernameBlur }) {
   const [link, setLink] = useState(); // undefined — грузится, null — доступа по ссылке нет
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -148,9 +148,16 @@ export function ShareDialog({ file, onClose }) {
                   <button className="btn btn-secondary" onClick={() => setRenewing(true)} disabled={busy}><Icon name="renew" size={16} />Create</button>
                 </div>
               )}
-              <div className="hint">The link does not show other boards or the board list.</div>
             </>
           )}
+          {onUsernameChange && (
+            <div className="share-row share-name">
+              <label htmlFor="share-username">Your name</label>
+              <input id="share-username" className="input" value={username} maxLength={40} placeholder="Your name"
+                onChange={(e) => onUsernameChange(e.target.value)} onBlur={onUsernameBlur} />
+            </div>
+          )}
+          {link && <div className="hint">The link does not show other boards or the board list.</div>}
         </>
       )}
     </Dialog>

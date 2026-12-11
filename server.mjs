@@ -53,6 +53,8 @@ const savePins = (pins) => {
 
 const randomInt = () => crypto.randomInt(1, 2 ** 31);
 const randomId = () => crypto.randomBytes(16).toString("base64url").slice(0, 21);
+const cleanClient = (s) => (typeof s === "string" && /^[\w-]{1,64}$/.test(s) ? s : null);
+const cleanName = (s) => String(s ?? "").replace(/[\x00-\x1f\x7f]/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
 const byIndex = (a, b) => {
   const x = a.index ?? "￿", y = b.index ?? "￿";
   return x < y ? -1 : x > y ? 1 : 0;
@@ -82,7 +84,8 @@ const textBox = (e) => {
 class Scene {
   constructor(file) {
     this.file = file;
-    this.clients = new Set(); // {res, client}
+    this.clients = new Set(); // {res, client, share}
+    this.presence = new Map(); // client -> {username, userState, pointer?, button?, selectedElementIds?, bounds?}
     this.load();
     // Файл поправили руками (не через сервер) — перечитываем и перезагружаем вкладки.
     this.watch = setInterval(() => {
@@ -90,6 +93,13 @@ class Scene {
       this.load();
       this.broadcast({ type: "reload" });
     }, 1000);
+    // Пингуем SSE-соединения, чтобы прокси не рвали тихие потоки и мёртвые вкладки отваливались сразу.
+    this.ping = setInterval(() => {
+      for (const c of [...this.clients]) {
+        if (c.res.writableEnded || c.res.destroyed) { this.leaveClient(c); continue; }
+        try { c.res.write(": ping\n\n"); } catch { this.leaveClient(c); }
+      }
+    }, 25000);
   }
 
   load() {
@@ -173,23 +183,74 @@ class Scene {
   close(msg) {
     if (this.saveTimer) this.save();
     clearInterval(this.watch);
+    clearInterval(this.ping);
     this.broadcast(msg);
     for (const c of this.clients) c.res.end();
     this.clients.clear();
+    this.presence.clear();
   }
 
   // Ссылку отозвали или поменяли ей права: вкладки, открытые по ней, перезагружаются.
   dropShare(token) {
+    const kicked = [];
     for (const c of this.clients) {
       if (c.share !== token) continue;
-      c.res.end(`data: ${JSON.stringify({ type: "share-changed" })}\n\n`);
-      this.clients.delete(c);
+      try { c.res.end(`data: ${JSON.stringify({ type: "share-changed" })}\n\n`); } catch {}
+      kicked.push(c);
     }
+    for (const c of kicked) this.leaveClient(c);
   }
 
   broadcast(msg, exceptClient) {
     const data = `data: ${JSON.stringify(msg)}\n\n`;
-    for (const c of this.clients) if (!exceptClient || c.client !== exceptClient) c.res.write(data);
+    for (const c of this.clients) {
+      if (exceptClient && c.client === exceptClient) continue;
+      if (!c.res.writableEnded && !c.res.destroyed) try { c.res.write(data); } catch {}
+    }
+  }
+
+  // Присутствие (курсоры, выделение, аватары) шлём только вкладкам редактора (у показа и скриптов нет client).
+  broadcastPresence(msg, exceptClient) {
+    const data = `data: ${JSON.stringify(msg)}\n\n`;
+    for (const c of this.clients) {
+      if (!c.client || (exceptClient && c.client === exceptClient)) continue;
+      if (!c.res.writableEnded && !c.res.destroyed) try { c.res.write(data); } catch {}
+    }
+  }
+
+  joinClient(c, name) {
+    this.clients.add(c);
+    if (!c.client) return;
+    const prev = this.presence.get(c.client);
+    const cleaned = cleanName(name);
+    const entry = prev
+      ? { ...prev, ...(cleaned ? { username: cleaned } : {}) }
+      : { username: cleaned || "Guest", userState: "active" };
+    this.presence.set(c.client, entry);
+    const others = Object.fromEntries([...this.presence].filter(([id]) => id !== c.client));
+    try { c.res.write(`data: ${JSON.stringify({ type: "presence-init", users: others })}\n\n`); } catch {}
+    this.broadcastPresence({ type: "presence", client: c.client, user: entry }, c.client);
+  }
+
+  leaveClient(c) {
+    if (!this.clients.delete(c) || !c.client) return;
+    for (const other of this.clients) if (other.client === c.client) return;
+    if (!this.presence.delete(c.client)) return;
+    this.broadcastPresence({ type: "presence-leave", client: c.client }, c.client);
+  }
+
+  updatePresence(clientId, shareToken, patch) {
+    let active = false;
+    for (const c of this.clients) {
+      if (c.client === clientId && (!shareToken || c.share === shareToken)) { active = true; break; }
+    }
+    if (!active) return false;
+    const entry = this.presence.get(clientId) || { username: "Guest", userState: "active" };
+    const next = { ...entry, ...patch };
+    if (patch.pointer === null) delete next.pointer;
+    this.presence.set(clientId, next);
+    this.broadcastPresence({ type: "presence", client: clientId, patch }, clientId);
+    return true;
   }
 }
 
@@ -294,10 +355,38 @@ const validGuestBody = (b) => plain(b) && shallow(b)
     && (e.index == null || typeof e.index === "string"))))
   && (b.files === undefined || (plain(b.files) && Object.values(b.files).every((f) => plain(f) && typeof f.dataURL === "string")));
 
-// Что можно по ссылке: читать доску, её картинки и поток правок; писать — только с правом "edit".
+// Пакет присутствия: пропускаем только известные поля нужного типа (курсор, имя, выделение, область экрана).
+const sanitizePresence = (b) => {
+  if (!plain(b)) return null;
+  const patch = {};
+  if (typeof b.username === "string") {
+    const name = cleanName(b.username);
+    if (name) patch.username = name;
+  }
+  if (b.pointer === null) patch.pointer = null;
+  else if (plain(b.pointer) && Number.isFinite(b.pointer.x) && Number.isFinite(b.pointer.y)) {
+    patch.pointer = { x: b.pointer.x, y: b.pointer.y, tool: b.pointer.tool === "laser" ? "laser" : "pointer" };
+  }
+  if (b.button === "up" || b.button === "down") patch.button = b.button;
+  if (b.userState === "active" || b.userState === "idle" || b.userState === "away") patch.userState = b.userState;
+  if (plain(b.selectedElementIds)) {
+    const sel = {};
+    let n = 0;
+    for (const [id, v] of Object.entries(b.selectedElementIds)) {
+      if (v === true && id.length <= 64) { sel[id] = true; if (++n >= 200) break; }
+    }
+    patch.selectedElementIds = sel;
+  }
+  if (Array.isArray(b.bounds) && b.bounds.length === 4 && b.bounds.every(Number.isFinite)) {
+    patch.bounds = [b.bounds[0], b.bounds[1], b.bounds[2], b.bounds[3]];
+  }
+  return Object.keys(patch).length ? patch : null;
+};
+
+// Что можно по ссылке: читать доску, её картинки и поток правок, слать свой курсор; править — только с правом "edit".
 const shareAllows = (u, req, share) => req.method === "GET"
   ? ["/api/shared", "/api/scene", "/api/file", "/api/events"].includes(u.pathname)
-  : u.pathname === "/api/scene" && req.method === "POST" && share.mode === "edit";
+  : req.method === "POST" && (u.pathname === "/api/presence" || (u.pathname === "/api/scene" && share.mode === "edit"));
 
 async function handle(req, res) {
   // Адрес страницы (с токеном) не уходит чужим сайтам по ссылкам с доски.
@@ -526,14 +615,28 @@ async function handle(req, res) {
     return;
   }
 
+  if (u.pathname === "/api/presence" && req.method === "POST") {
+    const clientId = cleanClient(client);
+    if (!clientId || !isScene(f)) return json(res, 400, { error: "invalid presence request" });
+    const scene = scenes.get(f);
+    if (!scene) return res.writeHead(204).end();
+    const raw = await readBody(req, 16 * 1024);
+    let body;
+    try { body = JSON.parse(raw); } catch { return json(res, 400, { error: "invalid JSON" }); }
+    const patch = sanitizePresence(body);
+    if (!patch) return res.writeHead(204).end();
+    if (!scene.updatePresence(clientId, share && u.searchParams.get("share"), patch)) return res.writeHead(404).end();
+    return res.writeHead(204).end();
+  }
+
   if (u.pathname === "/api/events") {
-    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
     res.write(": ok\n\n");
     if (isScene(f) && fs.existsSync(f)) {
       const scene = sceneFor(f);
-      const c = { res, client, share: share && u.searchParams.get("share") };
-      scene.clients.add(c);
-      req.on("close", () => scene.clients.delete(c));
+      const c = { res, client: cleanClient(client), share: share && u.searchParams.get("share") };
+      scene.joinClient(c, u.searchParams.get("name"));
+      req.on("close", () => scene.leaveClient(c));
       return;
     }
     // Не сцена (колода) — следим за файлом.
