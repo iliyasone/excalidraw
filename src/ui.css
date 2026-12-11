@@ -268,6 +268,9 @@ html .excalidraw { --ui-font: var(--font); }
   .renew span { flex-basis: 100%; color: var(--text); font-weight: 500; }
   .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-weight: 500; }
   .hint { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .share-name { border-top: 1px solid var(--border); padding-bottom: 0; }
+  .share-name label { font-weight: 600; white-space: nowrap; }
+  .share-name .input { flex: 0 1 220px; min-width: 0; height: 34px; padding: 0 10px; }
 
   .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1100;
@@ -294,6 +297,13 @@ html .excalidraw { --ui-font: var(--font); }
   &.menu-theme { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; font-size: .875rem; }
   &.menu-theme .theme-switch { padding: 2px; }
   &.menu-theme .theme-switch button { width: 30px; height: 26px; flex: none; }
+  &.menu-name { display: flex; flex-direction: column; gap: 6px; width: 100%; font-size: .875rem; padding: 4px 0; }
+  &.menu-name label { color: var(--muted); font-size: 12px; font-weight: 500; }
+  &.menu-name input {
+    width: 100%; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border-strong);
+    background: var(--bg); color: var(--text); outline: 0; font-size: 13px;
+  }
+  &.menu-name input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
   &.top-right { display: flex; align-items: center; gap: 8px; }
   .share-btn { height: 36px; padding: 0 14px; border-radius: 8px; gap: 6px; }
   .share-btn.icon-btn { width: 36px; padding: 0; }

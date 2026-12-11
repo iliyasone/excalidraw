@@ -72,7 +72,12 @@ export function Presenter({ file }) {
     const watch = (name, fn) => {
       const es = new EventSource(`/api/events?file=${encodeURIComponent(name)}`);
       let t;
-      es.onmessage = () => { clearTimeout(t); t = setTimeout(fn, 800); }; // пачка правок — одна перерисовка
+      es.onmessage = (ev) => {
+        const { type } = JSON.parse(ev.data);
+        if (type !== "elements" && type !== "reload") return;
+        clearTimeout(t);
+        t = setTimeout(fn, 800); // пачка правок — одна перерисовка
+      };
       return es;
     };
     const streams = [watch(file, loadScene), watch(deckFile, loadDeck)];

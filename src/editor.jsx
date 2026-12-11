@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Excalidraw, MainMenu, Sidebar, restore, exportToSvg, reconcileElements, CaptureUpdateAction } from "@excalidraw/excalidraw";
+import { Excalidraw, MainMenu, Sidebar, restore, exportToSvg, reconcileElements, CaptureUpdateAction, zoomToFitBounds } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import { fetchScene, fetchFiles } from "./scene.js";
 import { share, boardQuery } from "./access.js";
@@ -7,10 +7,11 @@ import { ShareDialog, InlineName } from "./share.jsx";
 import { useTheme, setChoice } from "./theme.js";
 import { ThemeSwitch, DeleteDialog, boardUrl, title, thumbUrl, ago, plural } from "./home.jsx";
 import { Icon } from "./icons.jsx";
+import { loadUsername, saveUsername, cleanUsername, createPresence } from "./presence.js";
 
 window.exportToSvg = exportToSvg; // для scripts/pdf.mjs и scripts/shot.mjs
 
-const client = Math.random().toString(36).slice(2); // id вкладки: сервер не шлёт ей её же записи
+const client = crypto.randomUUID?.() || (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)); // id вкладки: сервер не шлёт ей её же записи и курсор
 
 const gone = <p style={{ font: "16px system-ui", padding: 40, color: "#888" }}>This link no longer works: access to the board was closed.</p>;
 
@@ -33,6 +34,9 @@ export function Editor({ file, mode = "edit" }) {
   const [deleting, setDeleting] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [slides, setSlides] = useState(0);
+  const [collaboratorCount, setCollaboratorCount] = useState(0);
+  const [nameDraft, setNameDraft] = useState(loadUsername);
+  const usernameRef = useRef(nameDraft);
   useEffect(() => {
     if (share) return;
     fetch(`/api/boards?file=${encodeURIComponent(file)}`).then((r) => r.json()).then(([b]) => {
@@ -54,6 +58,49 @@ export function Editor({ file, mode = "edit" }) {
   const synced = useRef(new Map()); // id -> version, которую сервер уже знает
   const sentFiles = useRef(new Set());
   const timer = useRef(null);
+  const collaborators = useRef(new Map()); // socketId -> Collaborator (без bounds)
+  const peerBounds = useRef(new Map()); // socketId -> [minX, minY, maxX, maxY]
+  const following = useRef(null); // socketId участника, за которым сейчас следим
+  const followUnsub = useRef(null);
+  const presence = useRef(null);
+
+  const flushCollaborators = () => {
+    const a = api.current;
+    if (!a) return;
+    a.updateScene({ collaborators: new Map(collaborators.current), captureUpdate: CaptureUpdateAction.NEVER });
+  };
+
+  const followViewport = (bounds) => {
+    const a = api.current;
+    if (!a || !bounds) return;
+    const appState = a.getAppState();
+    if (!appState.width || !appState.height) return;
+    const { appState: next } = zoomToFitBounds({ bounds, appState, fitToViewport: true, viewportZoomFactor: 1 });
+    a.updateScene({
+      appState: { scrollX: next.scrollX, scrollY: next.scrollY, zoom: next.zoom },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  };
+
+  const applyPeer = (id, patch, replace = false) => {
+    const { bounds, ...rest } = patch || {};
+    if (Array.isArray(bounds) && bounds.length === 4) peerBounds.current.set(id, bounds);
+    const prev = replace ? {} : (collaborators.current.get(id) || {});
+    const next = { ...prev, ...rest, socketId: id };
+    if (rest.pointer === null) delete next.pointer;
+    collaborators.current.set(id, next);
+    return { bounds, username: rest.username };
+  };
+
+  const onNameChange = (value) => {
+    setNameDraft(value);
+    const cleaned = cleanUsername(value);
+    if (!cleaned) return;
+    usernameRef.current = cleaned;
+    saveUsername(cleaned);
+    presence.current?.sendUsername(cleaned);
+  };
+  const onNameBlur = () => setNameDraft(usernameRef.current);
 
   const remember = (elements, files) => {
     for (const e of elements) synced.current.set(e.id, e.version);
@@ -67,12 +114,31 @@ export function Editor({ file, mode = "edit" }) {
     synced.current.clear();
     remember(scene.elements, scene.files);
     fetchFiles(file, scene, (f) => (api.current ? api.current.addFiles([f]) : pendingFiles.current.push(f)));
-    return restore({ ...scene, files: {} }, null, null);
+    const restored = restore({ ...scene, files: {} }, null, null);
+    if (collaborators.current.size) {
+      restored.appState = { ...restored.appState, collaborators: new Map(collaborators.current) };
+    }
+    return restored;
   };
 
   useEffect(() => {
     load().then((d) => setInitial(d));
-    const es = new EventSource(`/api/events?${boardQuery(file)}&client=${client}`);
+    const q = boardQuery(file);
+    const initialName = usernameRef.current;
+    const p = createPresence({
+      url: `/api/presence?${q}&client=${client}`,
+      getUsername: () => usernameRef.current,
+      getApi: () => api.current,
+    });
+    presence.current = p;
+
+    let openedOnce = false;
+    const es = new EventSource(`/api/events?${q}&client=${client}&name=${encodeURIComponent(initialName)}`);
+    const syncCount = () => {
+      const n = collaborators.current.size;
+      setCollaboratorCount(n);
+      p.setActive(n > 0);
+    };
     es.onmessage = async (ev) => {
       const msg = JSON.parse(ev.data);
       // Ссылку отозвали или сменили ей права: перезагрузка откроет доску с новыми или покажет, что доступа нет.
@@ -80,6 +146,44 @@ export function Editor({ file, mode = "edit" }) {
       // Доску переименовали или удалили из списка досок.
       if (msg.type === "renamed" && !share) return location.replace(`/?file=${encodeURIComponent(msg.file)}`);
       if (msg.type === "deleted" || msg.type === "renamed") return location.replace(share ? location.href : "/");
+      // Присутствие (аватары, курсоры, выделение, следование) обновляем даже до готовности редактора.
+      if (msg.type === "presence-init") {
+        collaborators.current.clear();
+        peerBounds.current.clear();
+        for (const [id, user] of Object.entries(msg.users || {})) {
+          if (id !== client) applyPeer(id, user, true);
+        }
+        syncCount();
+        flushCollaborators();
+        if (collaborators.current.size > 0) p.sendSnapshot();
+        return;
+      }
+      if (msg.type === "presence") {
+        if (!msg.client || msg.client === client) return;
+        const wasNew = !collaborators.current.has(msg.client);
+        const { bounds, username } = applyPeer(msg.client, msg.user || msg.patch, !!msg.user);
+        syncCount();
+        flushCollaborators();
+        if (following.current === msg.client) {
+          if (bounds) followViewport(bounds);
+          if (username && api.current) {
+            api.current.updateScene({
+              appState: { userToFollow: { socketId: msg.client, username } },
+              captureUpdate: CaptureUpdateAction.NEVER,
+            });
+          }
+        }
+        if (wasNew) p.sendSnapshot();
+        return;
+      }
+      if (msg.type === "presence-leave") {
+        collaborators.current.delete(msg.client);
+        peerBounds.current.delete(msg.client);
+        if (following.current === msg.client) following.current = null;
+        syncCount();
+        flushCollaborators();
+        return;
+      }
       const a = api.current;
       if (!a) return;
       if (msg.type === "reload") {
@@ -97,11 +201,26 @@ export function Editor({ file, mode = "edit" }) {
     es.onerror = () => share && es.readyState === EventSource.CLOSED && location.reload();
     // Пока поток не был подключён (при открытии или после обрыва), права ссылки могли смениться.
     es.onopen = async () => {
+      if (openedOnce || usernameRef.current !== initialName) p.syncOnReconnect();
+      openedOnce = true;
       if (!share) return;
       const r = await fetch(`/api/shared?${boardQuery(file)}`);
       if (!r.ok || (await r.json()).mode !== mode) location.reload();
     };
-    return () => es.close();
+    const onUnload = () => es.close();
+    const onPageShow = (e) => { if (e.persisted) location.reload(); };
+    window.addEventListener("pagehide", onUnload);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pagehide", onUnload);
+      window.removeEventListener("pageshow", onPageShow);
+      clearTimeout(timer.current);
+      timer.current = null;
+      followUnsub.current?.();
+      p.destroy();
+      presence.current = null;
+      es.close();
+    };
   }, []);
 
   // Шлём только элементы, чья версия отличается от известной серверу.
@@ -111,10 +230,14 @@ export function Editor({ file, mode = "edit" }) {
       seenTheme.current = appState.theme;
       if (appState.theme !== theme) setChoice(appState.theme);
     }
-    if (mode !== "edit") return;
-    clearTimeout(timer.current);
+    // Если initializeScene сбросил collaborators при монтировании — сразу возвращаем актуальных участников.
+    if (collaborators.current.size > 0 && appState.collaborators.size === 0) flushCollaborators();
+    presence.current?.sendSelection(appState.selectedElementIds);
+    if (mode !== "edit" || timer.current) return;
     timer.current = setTimeout(async () => {
+      timer.current = null;
       const a = api.current;
+      if (!a) return;
       const elements = a.getSceneElementsIncludingDeleted().filter((e) => synced.current.get(e.id) !== e.version);
       const files = Object.fromEntries(Object.entries(a.getFiles()).filter(([id]) => !sentFiles.current.has(id)));
       if (!elements.length && !Object.keys(files).length) return;
@@ -124,16 +247,52 @@ export function Editor({ file, mode = "edit" }) {
     }, 250);
   };
 
+  const nameItem = (
+    <MainMenu.ItemCustom>
+      <div className="ui menu-name">
+        <label htmlFor="collab-name">Your name</label>
+        <input id="collab-name" value={nameDraft} maxLength={40} placeholder="Your name"
+          onChange={(e) => onNameChange(e.target.value)} onBlur={onNameBlur}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.target.blur(); }} />
+      </div>
+    </MainMenu.ItemCustom>
+  );
+
   if (!initial) return null;
   return (<>
     <Excalidraw
       initialData={initial}
+      isCollaborating={collaboratorCount > 0}
       excalidrawAPI={(a) => {
+        if (api.current === a) return;
         api.current = window.excalidrawAPI = a;
         if (pendingFiles.current.length) a.addFiles(pendingFiles.current.splice(0));
-        setTimeout(() => a.scrollToContent(undefined, { fitToContent: true }), 100);
+        followUnsub.current?.();
+        followUnsub.current = a.onUserFollow(({ userToFollow, action }) => {
+          if (action === "FOLLOW") {
+            following.current = userToFollow.socketId;
+            followViewport(peerBounds.current.get(userToFollow.socketId));
+          } else {
+            following.current = null;
+          }
+        });
+        setTimeout(() => {
+          a.scrollToContent(undefined, { fitToContent: true });
+          if (collaborators.current.size) {
+            flushCollaborators();
+            presence.current?.sendSnapshot();
+          }
+        }, 100);
       }}
       onChange={onChange}
+      onPointerUpdate={({ pointer, button, pointersMap }) => {
+        if (pointersMap.size > 1) return;
+        presence.current?.sendPointer(pointer, button);
+      }}
+      onScrollChange={() => {
+        if (following.current) return;
+        presence.current?.sendBounds(api.current);
+      }}
       viewModeEnabled={mode === "view" || undefined}
       renderTopRightUI={(isMobile) => share ? null : (
         <span className="ui top-right">
@@ -153,6 +312,7 @@ export function Editor({ file, mode = "edit" }) {
         <MainMenu>
           <MainMenu.DefaultItems.SaveAsImage />
           <MainMenu.Separator />
+          {nameItem}
           <MainMenu.ItemCustom><div className="ui menu-theme">Theme<ThemeSwitch choice={themeChoice} /></div></MainMenu.ItemCustom>
         </MainMenu>
       ) : (
@@ -178,6 +338,7 @@ export function Editor({ file, mode = "edit" }) {
           <MainMenu.Separator />
           <MainMenu.DefaultItems.Help />
           <MainMenu.Separator />
+          {nameItem}
           <MainMenu.ItemCustom><div className="ui menu-theme">Theme<ThemeSwitch choice={themeChoice} /></div></MainMenu.ItemCustom>
           <MainMenu.DefaultItems.ChangeCanvasBackground />
         </MainMenu>
@@ -195,7 +356,7 @@ export function Editor({ file, mode = "edit" }) {
             </button>
       )}
     </div>
-    {sharing && <ShareDialog file={file} onClose={() => setSharing(false)} />}
+    {sharing && <ShareDialog file={file} onClose={() => setSharing(false)} username={nameDraft} onUsernameChange={onNameChange} onUsernameBlur={onNameBlur} />}
     {deleting && <DeleteDialog board={{ file }} onClose={() => setDeleting(false)} onDone={() => location.replace("/")} />}
   </>);
 }
