@@ -211,6 +211,8 @@ export function Editor({ file, mode = "edit" }) {
     window.addEventListener("pagehide", onUnload);
     return () => {
       window.removeEventListener("pagehide", onUnload);
+      clearTimeout(timer.current);
+      timer.current = null;
       followUnsub.current?.();
       p.destroy();
       presence.current = null;
@@ -228,10 +230,11 @@ export function Editor({ file, mode = "edit" }) {
     // Если initializeScene сбросил collaborators при монтировании — сразу возвращаем актуальных участников.
     if (collaborators.current.size > 0 && appState.collaborators.size === 0) flushCollaborators();
     presence.current?.sendSelection(appState.selectedElementIds);
-    if (mode !== "edit") return;
-    clearTimeout(timer.current);
+    if (mode !== "edit" || timer.current) return;
     timer.current = setTimeout(async () => {
+      timer.current = null;
       const a = api.current;
+      if (!a) return;
       const elements = a.getSceneElementsIncludingDeleted().filter((e) => synced.current.get(e.id) !== e.version);
       const files = Object.fromEntries(Object.entries(a.getFiles()).filter(([id]) => !sentFiles.current.has(id)));
       if (!elements.length && !Object.keys(files).length) return;
