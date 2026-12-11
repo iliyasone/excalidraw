@@ -208,9 +208,12 @@ export function Editor({ file, mode = "edit" }) {
       if (!r.ok || (await r.json()).mode !== mode) location.reload();
     };
     const onUnload = () => es.close();
+    const onPageShow = (e) => { if (e.persisted) location.reload(); };
     window.addEventListener("pagehide", onUnload);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       window.removeEventListener("pagehide", onUnload);
+      window.removeEventListener("pageshow", onPageShow);
       clearTimeout(timer.current);
       timer.current = null;
       followUnsub.current?.();
